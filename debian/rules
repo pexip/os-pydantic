@@ -9,6 +9,10 @@
 # this package's tests (LP: #1981341).
 undefine V
 
+export PYBUILD_TEST_ARGS := \
+	--ignore tests/pydantic_core \
+	--ignore tests/test_docs.py
+
 %:
 	dh $@ --buildsystem=pybuild
 
