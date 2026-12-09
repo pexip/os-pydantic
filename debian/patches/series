@@ -1,2 +1,3 @@
 pexip-pytest-run-parallel.patch
 pexip-fix-pyproject.patch
+pexip-pytest-compat.patch

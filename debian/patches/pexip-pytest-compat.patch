@@ -1,0 +1,53 @@
+Fix compatibility with older pytest
+
+* Emulate the `check` kwarg of pytest.raises()
+* Use pytest.warns() for warnings.
+
+--- pydantic.orig/tests/conftest.py
++++ pydantic/tests/conftest.py
+@@ -29,6 +29,34 @@
+     is_free_threaded = False
+ 
+ 
++if not hasattr(pytest, 'RaisesExc'):
++    _orig_raises = pytest.raises
++
++    class _RaisesWithCheck:
++        def __init__(self, ctx, check):
++            self._ctx = ctx
++            self._check = check
++
++        def __enter__(self):
++            self._excinfo = self._ctx.__enter__()
++            return self._excinfo
++
++        def __exit__(self, exc_type, exc_value, tb):
++            suppressed = self._ctx.__exit__(exc_type, exc_value, tb)
++            if suppressed:
++                value = self._excinfo.value
++                assert self._check(value), f'check {self._check!r} did not return True for {value!r}'
++            return suppressed
++
++    def _raises(*args, check=None, **kwargs):
++        ctx = _orig_raises(*args, **kwargs)
++        if check is None or not hasattr(ctx, '__enter__'):
++            return ctx
++        return _RaisesWithCheck(ctx, check)
++
++    pytest.raises = _raises
++
++
+ def pytest_addoption(parser: pytest.Parser):
+     parser.addoption('--test-mypy', action='store_true', help='run mypy tests')
+     parser.addoption('--update-mypy', action='store_true', help='update mypy tests')
+--- pydantic.orig/tests/test_types_typeddict.py
++++ pydantic/tests/test_types_typeddict.py
+@@ -937,7 +937,7 @@
+         a: Required[ReadOnly[int]]
+         b: ReadOnly[NotRequired[str]]
+ 
+-    with pytest.raises(UserWarning, match="Items 'a', 'b' on TypedDict class 'TD' are using the `ReadOnly` qualifier"):
++    with pytest.warns(UserWarning, match="Items 'a', 'b' on TypedDict class 'TD' are using the `ReadOnly` qualifier"):
+         ta = TypeAdapter(TD)
+ 
+         with pytest.raises(ValidationError):
