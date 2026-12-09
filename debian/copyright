@@ -1,13 +1,13 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: pydantic
 Upstream-Contact: Samuel Colvin
-Source: https://github.com/samuelcolvin/pydantic/releases
+Source: https://github.com/pydantic/pydantic/releases
 
 Files: *
-Copyright: 2017-2021 Samuel Colvin and other contributors
-License: MIT
+Copyright: 2017-2026 Pydantic Services Inc. and individual contributors
+License: Expat
 
-License: MIT
+License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal
  in the Software without restriction, including without limitation the rights

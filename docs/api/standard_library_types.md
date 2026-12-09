@@ -79,10 +79,12 @@ Strings support the following constraints:
 | `strip_whitespace` | Whether to remove leading and trailing whitespace | N/A                                                                                                                                           |
 | `to_upper`         | Whether to convert the string to uppercase        | N/A                                                                                                                                           |
 | `to_lower`         | Whether to convert the string to lowercase        | N/A                                                                                                                                           |
+| `ascii_only`       | Whether to allow only ASCII characters            | N/A                                                                                                                                           |
 
-These constraints can be provided using the [`StringConstraints`][pydantic.types.StringConstraints] metadata type, or using the [`Field()`][pydantic.Field] function (except for `to_upper` and `to_lower`).
-The `MinLen`, `MaxLen`, `Len`, `LowerCase`, `UpperCase` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
-library can also be used.
+These constraints can be provided using the [`StringConstraints`][pydantic.types.StringConstraints] metadata type, or using the [`Field()`][pydantic.Field] function (except for `strip_whitespace`, `to_upper`, `to_lower` and `ascii_only`).
+
+The [`annotated-types`](https://github.com/annotated-types/annotated-types) library also provides the `MinLen`, `MaxLen` and `Len` metadata types, as well
+as the `LowerCase`, `UpperCase`, `IsDigit` and `IsAscii` predicates (must be parameterized with `str`, e.g. `LowerCase[str]`).
 
 <!-- markdownlint-disable-next-line no-empty-links -->
 [](){#pattern-constraint-note}
@@ -218,7 +220,7 @@ Built-in type: [`float`][].
 
 * Floats are validated as-is.
 * String and bytes are attempted to be converted to floats and validated as-is.
-  (see the [Rust implementation](https://doc.rust-lang.org/src/core/num/dec2flt/mod.rs.html) for details).
+  (see the [Rust implementation](https://doc.rust-lang.org/src/core/num/float_parse.rs.html) for details).
 * If the input has a [`__float__()`][object.__float__] method, it will be called to convert the input into
   a float. If `__float__()` is not defined, it falls back to [`__index__()`][object.__index__]. This includes
   (but not limited to) the [`Decimal`][decimal.Decimal] and [`Fraction`][fractions.Fraction] types.
@@ -237,8 +239,10 @@ Floats support the following constraints:
 | `allow_inf_nan` | Whether to allow NaN (not-a-number) and infinite values | N/A                                                                                                     |
 
 These constraints can be provided using the [`Field()`][pydantic.Field] function.
-The `Le`, `Ge`, `Lt`, `Gt` and `MultipleOf` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
-library and the [`AllowInfNan`][pydantic.types.AllowInfNan] type can also be used.
+
+The [`annotated-types`](https://github.com/annotated-types/annotated-types) library also provides the `Le`, `Ge`, `Lt`, `Gt` and `MultipleOf` metadata types,
+as well as the `IsFinite`, `IsNotFinite`, `IsNan`, `IsNotNan`, `IsAscii`, `IsInfinite` and `IsNotInfinite` predicates
+(must be parameterized with `float`, e.g. `IsFinite[float]`). The [`AllowInfNan`][pydantic.types.AllowInfNan] type can also be used.
 
 Pydantic also provides the following types as convenience aliases:
 
@@ -282,8 +286,7 @@ Standard library type: [`decimal.Decimal`][].
 <h4>Validation</h4>
 
 * [`Decimal`][decimal.Decimal] instances are validated as is.
-* Any value accepted by the [`Decimal`][decimal.Decimal] constructor (apart from the
-  three-tuple input) will validate.
+* Any value accepted by the [`Decimal`][decimal.Decimal] constructor.
 
 <h4>Constraints</h4>
 
@@ -297,11 +300,48 @@ Decimals support the following constraints (numbers must be coercible to decimal
 | `gt`             | The value must be strictly greater than this number                                                                 | [`exclusiveMinimum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword                        |
 | `multiple_of`    | The value must be a multiple of this number                                                                         | [`multipleOf`](https://json-schema.org/understanding-json-schema/reference/numeric#multiples) keyword                          |
 | `allow_inf_nan`  | Whether to allow NaN (not-a-number) and infinite values                                                             | N/A                                                                                                                            |
-| `max_digits`     | The maximum number of decimal digits allowed. The zero before the decimal point and trailing zeros are not counted. | [`pattern`](https://json-schema.org/understanding-json-schema/reference/string#regexp) keyword, to describe the string pattern |
-| `decimal_places` | The maximum number of decimal places allowed. Trailing zeros are not counted.                                       | [`pattern`](https://json-schema.org/understanding-json-schema/reference/string#regexp) keyword, to describe the string pattern |
+| `max_digits`     | The maximum number of decimal digits allowed. The zero before the decimal point and trailing zeros are not counted. | N/A (see below)                                                                                                           |
+| `decimal_places` | The maximum number of decimal places allowed. Trailing zeros are not counted.                                       | N/A (see below)                                                                                                           |
 
-Note that the JSON Schema [`pattern`](https://json-schema.org/understanding-json-schema/reference/string#regexp) keyword will be specified
-in the JSON Schema to describe the string pattern in all cases (and can vary if `max_digits` and/or `decimal_places` is specified).
+/// version-changed | v2.12
+The JSON Schema includes a [`pattern`](https://json-schema.org/understanding-json-schema/reference/string#regexp) matching the `max_digits`
+and `decimal_places` constraints.
+///
+
+/// version-changed | v2.14
+The JSON Schema no longer includes a [`pattern`](https://json-schema.org/understanding-json-schema/reference/string#regexp) by default,
+as the generated pattern can cause issues for downstream consumers due to its complexity.
+
+The pattern can be included by subclassing [`GenerateJsonSchema`][pydantic.json_schema.GenerateJsonSchema] and overriding the
+[`get_decimal_pattern()`][pydantic.json_schema.GenerateJsonSchema.get_decimal_pattern] method:
+
+```python
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import Field, TypeAdapter
+from pydantic.json_schema import GenerateJsonSchema
+
+
+class MyGenerateJsonSchema(GenerateJsonSchema):
+    def get_decimal_pattern(self, schema):
+        return self.build_decimal_pattern(schema)
+
+
+ta = TypeAdapter(Annotated[Decimal, Field(max_digits=5, decimal_places=2)])
+print(
+    ta.json_schema(schema_generator=MyGenerateJsonSchema, mode='serialization')
+)
+"""
+{
+    'pattern': '^-?(?:(?:0|[1-9][0-9]{0,2})(?:\\.[0-9]{1,2}0*)?|0E[+-][1-9][0-9]*|[1-9](?:\\.[0-9]+)?E\\+[1-2])$',
+    'type': 'string',
+}
+"""
+```
+
+The generated pattern also no longer uses lookahead assertions, and takes exponents and `allow_inf_nan` into account.
+///
 
 These constraints can be provided using the [`Field()`][pydantic.Field] function.
 The `Le`, `Ge`, `Lt`, `Gt` and `MultipleOf` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
@@ -347,15 +387,17 @@ print(my_model.model_dump_json())  # (2)!
 
 ### Complex numbers
 
+/// version-added | v2.9
+///
+
 Built-in type: [`complex`][].
 
 <h4>Validation</h4>
 
 * [`complex`][] instances are validated as-is.
-* Strings are validated using the [`complex()`][complex] constructor.
-* Numbers (integers and floats) are used as the real part.
-* Objects defining [`__complex__()`][object.__complex__], [`__float__()`][object.__float__].
-  or [`__index__()`][object.__index__] are currently *not* accepted.
+* In Python mode, data is validated using the [`complex()`][complex] constructor.
+* In JSON mode, string are validated using the [`complex()`][complex] constructor,
+   numbers (integers and floats) are used as the real part.
 
 <h4>Strictness</h4>
 
@@ -374,6 +416,9 @@ In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as s
 [](){#fractionsfraction}
 
 ### Fractions
+
+/// version-added | v2.10
+///
 
 Standard library type: [`fractions.Fraction`][].
 
@@ -415,7 +460,7 @@ Standard library type: [`datetime.datetime`][].
 * Strings and bytes are validated in two ways:
     * Strings complying to the [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) format (both datetime and date).
       See the [speedate](https://docs.rs/speedate/) documentation for more details.
-    * Unix timestamps, both as seconds or milliseconds sinch the [epoch](https://en.wikipedia.org/wiki/Unix_time).
+    * Unix timestamps, both as seconds or milliseconds since the [epoch](https://en.wikipedia.org/wiki/Unix_time).
       See the [`val_temporal_unit`][pydantic.ConfigDict.val_temporal_unit] configuration value for more details.
 * Integers and floats (or types that can be coerced as integers or floats) are validated as unix timestamps, following the
   same semantics as strings.
@@ -498,7 +543,7 @@ Standard library type: [`datetime.date`][].
 * Strings and bytes are validated in two ways:
     * Strings complying to the [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) date format.
       See the [speedate](https://docs.rs/speedate/) documentation for more details.
-    * Unix timestamps, both as seconds or milliseconds sinch the [epoch](https://en.wikipedia.org/wiki/Unix_time).
+    * Unix timestamps, both as seconds or milliseconds since the [epoch](https://en.wikipedia.org/wiki/Unix_time).
       See the [`val_temporal_unit`][pydantic.ConfigDict.val_temporal_unit] configuration value for more details.
 * If the validation fails, the input can be [validated as a datetime](#datetimes) (including as numbers),
   provided that the time component is 0 and that it is naive.
@@ -791,14 +836,12 @@ The strict constraint must be applied to the parameter type for this to work.
 <h4>Example</h4>
 
 ```python
-from typing import Optional
-
 from pydantic import BaseModel, Field
 
 
 class Model(BaseModel):
-    simple_list: Optional[list[object]] = None
-    list_of_ints: Optional[list[int]] = Field(default=None, strict=True)
+    simple_list: list[object] | None = None
+    list_of_ints: list[int] | None = Field(default=None, strict=True)
 
 
 print(Model(simple_list=('1', '2', '3')).simple_list)
@@ -847,14 +890,12 @@ The strict constraint must be applied to the parameter types for this to work.
 <h4>Example</h4>
 
 ```python
-from typing import Optional
-
 from pydantic import BaseModel
 
 
 class Model(BaseModel):
-    simple_tuple: Optional[tuple] = None
-    tuple_of_different_types: Optional[tuple[int, float, bool]] = None
+    simple_tuple: tuple | None = None
+    tuple_of_different_types: tuple[int, float, bool] | None = None
 
 
 print(Model(simple_tuple=[1, 2, 3, 4]).simple_tuple)
@@ -876,6 +917,7 @@ Standard library type: [`typing.NamedTuple`][] (and types created by the [`colle
 
 * Allows [`tuple`][] and [`list`][] instances. Validate each item according to the field definition.
 * Allows [`dict`][] instances. Keys must match the named tuple field names, and values are validated according to the field definition.
+* Allows instances of the named tuple class (fields are revalidated).
 
 <h4>Serialization</h4>
 
@@ -942,14 +984,12 @@ they are serialized as arrays.
 <h4>Example</h4>
 
 ```python
-from typing import Optional
-
 from pydantic import BaseModel
 
 
 class Model(BaseModel):
-    simple_set: Optional[set] = None
-    set_of_ints: Optional[frozenset[int]] = None
+    simple_set: set | None = None
+    set_of_ints: frozenset[int] | None = None
 
 
 print(Model(simple_set=['1', '2', '3']).simple_set)
@@ -958,13 +998,19 @@ print(Model(set_of_ints=['1', '2', '3']).set_of_ints)
 #> frozenset({1, 2, 3})
 ```
 
+<h4>JSON Schema</h4>
+
+Pydantic does best effort to sort default values that are [`collections.abc.Set`][] instances.
+
 ### Deque
 
 Standard library type: [`collections.deque`][] (deprecated alias: [`typing.Deque`][]).
 
 <h4>Validation</h4>
 
-Values are first validated as a [list](#lists), and then passed to the [`deque`][collections.deque] constructor.
+Any iterable (except strings, bytes and mappings) is accepted and converted to a [`deque`][collections.deque],
+with each item validated against the parameter type. If the input is already a `deque` instance, its
+[`maxlen`][collections.deque.maxlen] attribute is preserved.
 
 <h4>Constraints</h4>
 
@@ -1022,7 +1068,7 @@ Any [`collections.abc.Sequence`][] instance (expect strings and bytes) is accept
 constructor, and then converted back to the original input type.
 
 !!! warning "Strings aren't treated as sequences"
-    While strings are technically valid sequence instances, this is frequently not intended as is a common source of bugs.
+    While strings are technically valid sequence instances, this is frequently not intended, and is a common source of bugs.
 
     As a result, Pydantic will *not* accept strings and bytes for the [`Sequence`][collections.abc.Sequence] type (see example below).
 
@@ -1086,10 +1132,10 @@ Built-in type: [`dict`][].
 
 Dictionaries support the following constraints:
 
-| Constraint   | Description                                       | JSON Schema                                                                                    |
-|--------------|---------------------------------------------------|------------------------------------------------------------------------------------------------|
-| `min_length` | The dictionary must have at least this many items | [`minItems`](https://json-schema.org/understanding-json-schema/reference/array#length) keyword |
-| `max_length` | The dictionary must have at most this many items  | [`maxItems`](https://json-schema.org/understanding-json-schema/reference/array#length) keyword |
+| Constraint   | Description                                       | JSON Schema                                                                                        |
+|--------------|---------------------------------------------------|----------------------------------------------------------------------------------------------------|
+| `min_length` | The dictionary must have at least this many items | [`minProperties`](https://json-schema.org/understanding-json-schema/reference/object#size) keyword |
+| `max_length` | The dictionary must have at most this many items  | [`maxProperties`](https://json-schema.org/understanding-json-schema/reference/object#size) keyword |
 
 These constraints can be provided using the [`Field()`][pydantic.Field] function.
 The `MinLen` and `MaxLen` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
@@ -1122,6 +1168,173 @@ except ValidationError as e:
     1 validation error for Model
     x
       Input should be a valid dictionary [type=dict_type, input_value='test', input_type=str]
+    """
+```
+
+### Frozen dictionaries
+
+Built-in type: `frozendict`.
+
+/// version-added | v2.14
+The `frozendict` type, new in Python 3.15, is supported by Pydantic.
+///
+
+<h4>Validation</h4>
+
+* `frozendict` instances are accepted as is.
+* [`dict`][] and [mappings][mapping] instances are accepted and coerced to a `frozendict`.
+* If generic parameters for keys and values are provided, the appropriate validation is applied.
+
+<h4>Constraints</h4>
+
+As with [dictionaries](#dictionaries), frozen dictionaries support the following constraints:
+
+| Constraint   | Description                                       | JSON Schema                                                                                        |
+|--------------|---------------------------------------------------|----------------------------------------------------------------------------------------------------|
+| `min_length` | The dictionary must have at least this many items | [`minProperties`](https://json-schema.org/understanding-json-schema/reference/object#size) keyword |
+| `max_length` | The dictionary must have at most this many items  | [`maxProperties`](https://json-schema.org/understanding-json-schema/reference/object#size) keyword |
+
+These constraints can be provided using the [`Field()`][pydantic.Field] function.
+The `MinLen` and `MaxLen` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
+library can also be used.
+
+<h4>Strictness</h4>
+
+In [strict mode](../concepts/strict_mode.md), only `frozendict` instances are valid. Strict mode does *not* apply to the keys and values of the frozen dictionaries.
+The strict constraint must be applied to the parameter types for this to work.
+
+<h4>Example</h4>
+
+```python {requires="3.15" lint="skip"}
+from pydantic import BaseModel, ValidationError
+
+
+class Model(BaseModel):
+    x: frozendict[str, int]
+
+
+m = Model(x={'foo': 1})
+print(m.model_dump())
+#> {'x': frozendict({'foo': 1})}
+
+try:
+    Model(x='test')
+except ValidationError as e:
+    print(e)
+    """
+    1 validation error for Model
+    x
+      Input should be a valid frozendict [type=frozen_dict_type, input_value='test', input_type=str]
+    """
+```
+
+### Ordered dictionaries
+
+Standard library type: [`collections.OrderedDict`][] (deprecated alias: [`typing.OrderedDict`][]).
+
+<h4>Validation</h4>
+
+* [`OrderedDict`][collections.OrderedDict] instances are accepted as is.
+* [`dict`][] and [mappings][mapping] instances are accepted and coerced to an [`OrderedDict`][collections.OrderedDict].
+* If generic parameters for keys and values are provided, the appropriate validation is applied.
+
+<h4>Constraints</h4>
+
+As with [dictionaries](#dictionaries), ordered dictionaries support the following constraints:
+
+| Constraint   | Description                                       | JSON Schema                                                                                        |
+|--------------|---------------------------------------------------|----------------------------------------------------------------------------------------------------|
+| `min_length` | The dictionary must have at least this many items | [`minProperties`](https://json-schema.org/understanding-json-schema/reference/object#size) keyword |
+| `max_length` | The dictionary must have at most this many items  | [`maxProperties`](https://json-schema.org/understanding-json-schema/reference/object#size) keyword |
+
+These constraints can be provided using the [`Field()`][pydantic.Field] function.
+The `MinLen` and `MaxLen` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
+library can also be used.
+
+<h4>Strictness</h4>
+
+In [strict mode](../concepts/strict_mode.md), only [`OrderedDict`][collections.OrderedDict] instances are valid. Strict mode does *not* apply to the keys and values of the ordered dictionaries.
+The strict constraint must be applied to the parameter types for this to work.
+
+<h4>Example</h4>
+
+```python {requires="3.12"}
+from collections import OrderedDict
+
+from pydantic import BaseModel, ValidationError
+
+
+class Model(BaseModel):
+    x: OrderedDict[str, int]
+
+
+m = Model(x={'foo': 1})
+print(m.model_dump())
+#> {'x': OrderedDict({'foo': 1})}
+
+try:
+    Model(x='test')
+except ValidationError as e:
+    print(e)
+    """
+    1 validation error for Model
+    x
+      Input should be a valid OrderedDict [type=ordered_dict_type, input_value='test', input_type=str]
+    """
+```
+
+### Counters
+
+Standard library type: [`collections.Counter`][] (deprecated alias: [`typing.Counter`][]).
+
+<h4>Validation</h4>
+
+* [`Counter`][collections.Counter] instances are accepted as is.
+* [`dict`][] and [mappings][mapping] instances are accepted and coerced to a [`Counter`][collections.Counter].
+* If a generic parameter for keys is provided, the appropriate validation is applied. Values are always validated as [integers](#integers).
+
+<h4>Constraints</h4>
+
+As with [dictionaries](#dictionaries), counters support the following constraints:
+
+| Constraint   | Description                                    | JSON Schema                                                                                        |
+|--------------|------------------------------------------------|----------------------------------------------------------------------------------------------------|
+| `min_length` | The counter must have at least this many items | [`minProperties`](https://json-schema.org/understanding-json-schema/reference/object#size) keyword |
+| `max_length` | The counter must have at most this many items  | [`maxProperties`](https://json-schema.org/understanding-json-schema/reference/object#size) keyword |
+
+These constraints can be provided using the [`Field()`][pydantic.Field] function.
+The `MinLen` and `MaxLen` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
+library can also be used.
+
+<h4>Strictness</h4>
+
+In [strict mode](../concepts/strict_mode.md), only [`Counter`][collections.Counter] instances are valid. Strict mode does *not* apply to the keys and values of the counters.
+The strict constraint must be applied to the parameter types for this to work.
+
+<h4>Example</h4>
+
+```python
+from collections import Counter
+
+from pydantic import BaseModel, ValidationError
+
+
+class Model(BaseModel):
+    x: Counter[str]
+
+
+m = Model(x={'foo': '1'})
+print(m.model_dump())
+#> {'x': Counter({'foo': 1})}
+
+try:
+    Model(x='test')
+except ValidationError as e:
+    print(e)
+    """
+    1 validation error for Model
+    x
+      Input should be a valid Counter [type=counter_type, input_value='test', input_type=str]
     """
 ```
 
@@ -1187,7 +1400,7 @@ Standard library type: [`collections.abc.Iterable`][] (deprecated alias: [`typin
 <h4>Validation</h4>
 
 Iterables are lazily validated, and wrapped in an internal datastructure that can be iterated over
-(and will validated the items type while doing so). This means that even if you provide a concrete
+(and will validate the items type while doing so). This means that even if you provide a concrete
 container such as a list, the validated type will *not* be of type [`list`][]. However, Pydantic
 will ensure that the input value is iterable by getting an [iterator][] from it (by calling
 [`iter()`][iter] on the value).
@@ -1231,7 +1444,7 @@ Pydantic only validates that the input is a [callable][] (using the [`callable()
 It does *not* validate the number of parameters or their type, nor the type of the return value.
 
 ```python
-from typing import Callable
+from collections.abc import Callable
 
 from pydantic import BaseModel
 
@@ -1276,7 +1489,8 @@ and [`IPvAnyNetwork`][pydantic.networks.IPvAnyNetwork] Pydantic types.
 <h3>Strictness</h3>
 
 In [strict mode](../concepts/strict_mode.md), only the address types are accepted.
-In JSON mode, strict mode has no effect.
+In JSON mode, only strings are accepted in strict mode, while integers are also accepted in lax mode
+(e.g. `3232235521` is validated as `IPv4Address('192.168.0.1')`).
 
 <h3>Serialization</h3>
 
@@ -1475,7 +1689,8 @@ Standard library type: [`re.Pattern`][] (deprecated alias: [`typing.Pattern`][])
 In [Python mode](../concepts/serialization.md#python-mode), [`Pattern`][re.Pattern] instances are
 serialized as is.
 
-In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as strings.
+In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as strings (note that flags
+are currently *not* preserved).
 
 <!-- old anchor added for backwards compatibility -->
 <!-- markdownlint-disable-next-line no-empty-links -->
@@ -1488,6 +1703,7 @@ Standard library types:
 * [`pathlib.Path`][].
 * [`pathlib.PurePath`][].
 * [`pathlib.PosixPath`][].
+* [`pathlib.WindowsPath`][].
 * [`pathlib.PurePosixPath`][].
 * [`pathlib.PureWindowsPath`][].
 * [`os.PathLike`][] (must be parameterized with [`str`][], [`bytes`][] or [`Any`][typing.Any]).
